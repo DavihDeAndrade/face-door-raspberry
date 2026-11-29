@@ -7,7 +7,7 @@ def _env(name, default, cast=str):
 
 
 # --- register app (face source) ---
-REGISTER_URL = _env("REGISTER_URL", "http://localhost:3000").rstrip("/")
+REGISTER_URL = _env("REGISTER_URL", "https://face-door-register.vercel.app").rstrip("/")
 API_TOKEN = _env("API_TOKEN", "")
 SYNC_INTERVAL = _env("SYNC_INTERVAL", 15, float)  # seconds between polls
 

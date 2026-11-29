@@ -9,6 +9,7 @@ import logging
 import os
 import threading
 import time
+import urllib.error
 import urllib.request
 from urllib.parse import urljoin
 
@@ -95,6 +96,10 @@ class Syncer(threading.Thread):
         while True:
             try:
                 self.sync_once()
+            except urllib.error.HTTPError as e:
+                self.status = "token rejected" if e.code == 401 else f"sync error {e.code}"
+                log.warning("sync failed: HTTP %s from %s%s", e.code, config.REGISTER_URL,
+                            " (check API_TOKEN)" if e.code == 401 else "")
             except Exception as e:
                 self.status = "offline (cached)"
                 log.warning("sync failed: %s", e)
