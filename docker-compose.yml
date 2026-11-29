@@ -1,0 +1,36 @@
+services:
+  door:
+    build: .
+    image: door-app
+    restart: unless-stopped
+    # Boot-safe device access: "devices:" fails container creation (and Docker never
+    # retries) if the camera or the SPI LCD (appears ~17-27 s into boot) is
+    # not there yet. Instead share /dev and allow ONLY these two device types;
+    # the app retries until they show up.
+    volumes:
+      - /dev:/dev
+      - door-data:/data           # cached embeddings + access.log
+    device_cgroup_rules:
+      - "c 81:* rmw"              # video4linux: Intelbras USB camera (/dev/video0)
+      - "c 29:* rmw"              # framebuffer: 3.5" SPI LCD (/dev/fb0 or fb1)
+      - "c 4:1 rw"                # /dev/tty1 only: hide the text-console cursor on the LCD
+    group_add:
+      - video
+    ports:
+      - "8080:8080"               # MJPEG preview of the LCD: http://<pi>:8080
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach the register app on this same Pi
+    environment:
+      # default: register-app compose on the same Pi; later e.g. https://<app>.vercel.app
+      REGISTER_URL: ${REGISTER_URL:-http://host.docker.internal:3000}
+      API_TOKEN: ${API_TOKEN:-}
+      FRAMEBUFFER: ${FRAMEBUFFER:-auto}       # finds the SPI LCD (fb0 or fb1, varies per boot)
+      ROTATE: ${ROTATE:-0}
+      MATCH_THRESHOLD: ${MATCH_THRESHOLD:-0.40}
+    mem_limit: 220m
+    logging:
+      driver: json-file
+      options: { max-size: "2m", max-file: "2" }
+
+volumes:
+  door-data:
