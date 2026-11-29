@@ -19,11 +19,12 @@ services:
     ports:
       - "8080:8080"               # MJPEG preview of the LCD: http://<pi>:8080
     extra_hosts:
-      - "host.docker.internal:host-gateway"   # reach the register app on this same Pi
+      - "host.docker.internal:host-gateway"   # only if you run the register app's Docker compose on this Pi
     environment:
-      # default: register-app compose on the same Pi; later e.g. https://<app>.vercel.app
-      REGISTER_URL: ${REGISTER_URL:-http://host.docker.internal:3000}
-      API_TOKEN: ${API_TOKEN:-}
+      # Values come from the .env file next to this compose file (see .env.example).
+      # Default: the register app on Vercel. Local alternative: http://host.docker.internal:3000
+      REGISTER_URL: ${REGISTER_URL:-https://face-door-register.vercel.app}
+      API_TOKEN: ${API_TOKEN:?set API_TOKEN in .env (same value as the register app)}
       FRAMEBUFFER: ${FRAMEBUFFER:-auto}       # finds the SPI LCD (fb0 or fb1, varies per boot)
       ROTATE: ${ROTATE:-0}
       MATCH_THRESHOLD: ${MATCH_THRESHOLD:-0.40}

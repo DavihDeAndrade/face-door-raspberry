@@ -32,6 +32,17 @@ sudo apt-get install -y --no-install-recommends docker.io docker-cli docker-comp
 sudo usermod -aG docker $USER
 ```
 
+## Configure
+
+The register app runs on Vercel (`https://face-door-register.vercel.app`). Create `.env` next to `docker-compose.yml` (never committed):
+
+```bash
+cp .env.example .env
+nano .env        # API_TOKEN = the register app's API_TOKEN
+```
+
+To use the register app's Docker compose on this same Pi instead, set `REGISTER_URL=http://host.docker.internal:3000`.
+
 ## Run
 
 ```bash
@@ -39,12 +50,15 @@ docker compose up -d --build
 docker compose logs -f
 ```
 
+LCD preview from another machine: `http://<pi-ip>:8080`. If the token is wrong, the LCD status line shows `token rejected`;
+without network the door keeps working with the cached faces (`offline (cached)`).
+
 Starts on boot (`restart: unless-stopped`). The LCD is found by driver name (its `/dev/fbN` number changes between boots).
 
 | Var | Default | |
 |---|---|---|
-| `REGISTER_URL` | `http://host.docker.internal:3000` | Register app base URL |
-| `API_TOKEN` | empty | Must match the register app |
+| `REGISTER_URL` | `https://face-door-register.vercel.app` | Register app base URL |
+| `API_TOKEN` | required | Must match the register app |
 | `FRAMEBUFFER` | `auto` | Finds the SPI LCD by driver name; or `/dev/fbN`, `none` |
 | `ROTATE` | 0 | 0/90/180/270 |
 | `MATCH_THRESHOLD` | 0.40 | Cosine similarity; higher is stricter |
