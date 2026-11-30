@@ -28,6 +28,11 @@ Accuracy, precision, recall, FAR, FRR, latency and CPU are in [docs/METRICS.md](
 cut-off: on LFW **FAR 0 %**, FRR 20 % (single photo vs single photo), decision in 1.1 s (grant) / 1.6 s (deny) on a
 Pi Zero 2 W.
 
+## Case
+
+A 3D printable case for the Pi Zero 2 W, the 3.5" LCD and the webcam is in [case/](case/README.md): OpenSCAD source,
+ready STLs and assembly notes.
+
 ## Matching (and look-alikes)
 
 * Each recognition embeds the face; the door decides on the **average of the last 3 embeddings** of the face in front of it
