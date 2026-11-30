@@ -17,12 +17,14 @@ import numpy as np
 import config
 from display import Framebuffer, Preview, find_lcd, quiet_console
 from faces import FaceEngine, Gallery
-from sync import Syncer
+from sync import Syncer, upload_pending
+from touch import Touch
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s", stream=sys.stdout)
 log = logging.getLogger("door")
 
 GREEN, RED, AMBER, GREY = (60, 200, 60), (50, 50, 230), (0, 190, 255), (90, 90, 90)
+WHITE = (255, 255, 255)
 
 
 class Camera(threading.Thread):
@@ -125,6 +127,98 @@ class Recognizer(threading.Thread):
             self.busy = False
 
 
+class PhotoCapture:
+    """Touchscreen flow: PHOTO button -> frozen frame with DISCARD / SAVE -> upload to the
+    register app's "taken at the door" queue, where someone gives the photo a name."""
+
+    def __init__(self):
+        self.state = None  # None | "review" | "sending"
+        self.frame = self.face = None
+        self.until = 0.0
+        self.toast, self.toast_color, self.toast_until = "", GREY, 0.0
+
+    @staticmethod
+    def rects(W, H):
+        return {
+            "photo": (W - 118, 8, W - 8, 58),
+            "discard": (8, H - 78, W // 2 - 4, H - 8),
+            "save": (W // 2 + 4, H - 78, W - 8, H - 8),
+        }
+
+    @property
+    def active(self):
+        return self.state is not None
+
+    def notify(self, text, color, now, seconds=3.5):
+        self.toast, self.toast_color, self.toast_until = text, color, now + seconds
+
+    def tap(self, x, y, frame, face, now, size):
+        hit = lambda r: r[0] <= x <= r[2] and r[1] <= y <= r[3]
+        r = self.rects(*size)
+        if self.state is None and hit(r["photo"]):
+            if face is None:
+                self.notify("No face in view", AMBER, now)
+            else:
+                self.state, self.frame, self.face, self.until = "review", frame.copy(), face.copy(), now + config.REVIEW_SECONDS
+        elif self.state == "review" and hit(r["discard"]):
+            self.state = None
+            self.notify("Photo discarded", GREY, now)
+        elif self.state == "review" and hit(r["save"]):
+            self.state = "sending"
+            threading.Thread(target=self._send, args=(self.frame,), daemon=True, name="upload").start()
+
+    def _send(self, frame):
+        now = time.monotonic
+        try:
+            raw = cv2.flip(frame, 1) if config.MIRROR else frame  # store a true (un-mirrored) photo
+            ok, jpg = cv2.imencode(".jpg", raw, [cv2.IMWRITE_JPEG_QUALITY, 90])
+            upload_pending(jpg.tobytes())
+            log.info("photo sent to the register app (%d bytes)", len(jpg))
+            self.notify("Sent! Name it in the register app", GREEN, now(), 5)
+        except Exception as e:
+            log.warning("photo upload failed: %s", e)
+            self.notify("Upload failed, try again", RED, now(), 5)
+        self.state = None
+
+    def expire(self, now):
+        if self.state == "review" and now > self.until:
+            self.state = None
+            self.notify("Photo discarded (timeout)", GREY, now)
+
+    def render(self, size):
+        """Full screen while reviewing / sending: the frozen photo and the two buttons."""
+        W, H = size
+        canvas = render_video(self.frame, size, self.face, WHITE)
+        cv2.rectangle(canvas, (0, 0), (W, 34), (40, 40, 40), -1)
+        title = "Sending..." if self.state == "sending" else "Save this photo?"
+        cv2.putText(canvas, title, (10, 25), cv2.FONT_HERSHEY_DUPLEX, 0.7 * W / 480, WHITE, 1, cv2.LINE_AA)
+        if self.state == "review":
+            r = self.rects(W, H)
+            draw_button(canvas, r["discard"], "DISCARD", RED)
+            draw_button(canvas, r["save"], "SAVE", GREEN)
+        return canvas
+
+    def overlay(self, canvas, now, show_button):
+        W, H = canvas.shape[1], canvas.shape[0]
+        if show_button:
+            draw_button(canvas, self.rects(W, H)["photo"], "PHOTO", (90, 90, 90), small=True)
+        if now < self.toast_until:
+            (tw, th), _ = cv2.getTextSize(self.toast, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
+            x0, y0 = (W - tw) // 2 - 14, H // 2 - 26
+            cv2.rectangle(canvas, (x0, y0), (x0 + tw + 28, y0 + 44), self.toast_color, -1)
+            cv2.putText(canvas, self.toast, (x0 + 14, y0 + 29), cv2.FONT_HERSHEY_SIMPLEX, 0.6, WHITE, 1, cv2.LINE_AA)
+
+
+def draw_button(canvas, r, label, color, small=False):
+    x0, y0, x1, y1 = r
+    cv2.rectangle(canvas, (x0, y0), (x1, y1), color, -1)
+    cv2.rectangle(canvas, (x0, y0), (x1, y1), WHITE, 2)
+    scale = 0.6 if small else 0.9
+    (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_DUPLEX, scale, 1 if small else 2)
+    cv2.putText(canvas, label, ((x0 + x1 - tw) // 2, (y0 + y1 + th) // 2), cv2.FONT_HERSHEY_DUPLEX, scale, WHITE,
+                1 if small else 2, cv2.LINE_AA)
+
+
 def ascii_text(s):
     # Hershey fonts are ASCII only: "José" -> "Jose"
     return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
@@ -170,19 +264,25 @@ class Door:
                 self.event(False, None, score)
 
 
-def render(frame, canvas_size, door, face, sync_status, fps, last=None):
+def render_video(frame, canvas_size, face, color):
+    """Camera frame letterboxed onto the LCD canvas, with the face box."""
     W, H = canvas_size
     canvas = np.zeros((H, W, 3), np.uint8)
     fh, fw = frame.shape[:2]
     k = min(W / fw, H / fh)
     vw, vh = int(fw * k), int(fh * k)
     ox, oy = (W - vw) // 2, (H - vh) // 2
-    canvas[oy:oy + vh, ox:ox + vw] = cv2.resize(frame, (vw, vh), interpolation=cv2.INTER_LINEAR)
-
-    color = {"granted": GREEN, "denied": RED, "scanning": AMBER}.get(door.state, GREY)
+    canvas[oy:oy + vh, ox:ox + vw] = cv2.resize(frame, (vw, vh), interpolation=cv2.INTER_AREA)
     if face is not None:
         x, y, w, h = (face[:4] * k).astype(int)
         cv2.rectangle(canvas, (ox + x, oy + y), (ox + x + w, oy + y + h), color, 2)
+    return canvas
+
+
+def render(frame, canvas_size, door, face, sync_status, fps, last=None):
+    W, H = canvas_size
+    color = {"granted": GREEN, "denied": RED, "scanning": AMBER}.get(door.state, GREY)
+    canvas = render_video(frame, canvas_size, face, color)
 
     if door.state == "granted":
         cv2.rectangle(canvas, (0, 0), (W - 1, H - 1), GREEN, 8)
@@ -229,6 +329,9 @@ def main():
     door = Door()
     rec = Recognizer(engine, gallery)
     rec.start()
+    touch = Touch(fb.size)
+    touch.start()
+    capture = PhotoCapture()
 
     seq, last_recog, fps, t_prev = 0, 0.0, 0.0, time.monotonic()
     while True:
@@ -245,6 +348,18 @@ def main():
             faces = engine.detect(frame)
         face = faces[0] if len(faces) and faces[0][2] >= config.MIN_FACE_PX else None
 
+        tap = touch.get()
+        if tap:
+            capture.tap(*tap, frame, face, now, fb.size)
+        capture.expire(now)
+        if capture.active:  # reviewing / sending a photo: the door is paused
+            rec.reset()
+            out = capture.render(fb.size)
+            capture.overlay(out, now, show_button=False)
+            fb.show(out)
+            preview.push(out, frame)
+            continue
+
         if face is None or door.state in ("granted", "denied"):
             rec.reset()  # next person (or next attempt) starts a fresh average
         result = rec.take()
@@ -257,6 +372,7 @@ def main():
                 last_recog = now
 
         out = render(frame, fb.size, door, face, syncer.status, fps, rec.last)
+        capture.overlay(out, now, show_button=door.state in ("idle", "scanning"))
         fb.show(out)
         preview.push(out, frame)
 

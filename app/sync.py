@@ -31,6 +31,18 @@ def _get(url):
         return r.read()
 
 
+def upload_pending(jpeg):
+    """Send a photo taken on the door to the register app, where it waits for a name."""
+    import base64
+    body = json.dumps({"photo": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}).encode()
+    req = urllib.request.Request(config.REGISTER_URL + "/api/pending", body, method="POST")
+    req.add_header("Content-Type", "application/json")
+    if config.API_TOKEN:
+        req.add_header("Authorization", "Bearer " + config.API_TOKEN)
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read())
+
+
 class Syncer(threading.Thread):
     def __init__(self, engine, gallery):
         super().__init__(daemon=True, name="sync")
