@@ -1,12 +1,15 @@
-"""Face detection (YuNet) + recognition (SFace, 128-d) on the ncnn engine.
+"""Face detection (YuNet) + recognition (ArcFace MobileFaceNet, 512-d) on the ncnn engine.
 
 Why ncnn and not OpenCV DNN: the only 32-bit ARM OpenCV wheels (piwheels) are
 built for ARMv6 without NEON, which made YuNet ~1.8 s and SFace ~4.3 s per call
 on a Pi 3. ncnn ships armv7 wheels with NEON kernels built for phones.
 OpenCV is still used for capture, resize, warp and drawing (cheap ops).
 
-Models are the OpenCV-zoo YuNet 2023mar and SFace 2021dec, converted
-ONNX -> ncnn with pnnx (see tools/convert_models.sh).
+Models (converted ONNX -> ncnn with pnnx, see tools/convert_models.sh):
+- detector: OpenCV-zoo YuNet 2023mar
+- recognizer: InsightFace w600k_mbf (buffalo_s), MobileFaceNet trained on WebFace600K.
+  Replaces SFace: separates look-alikes better, 0.89 vs 1.16 GFLOPs, 6.8 vs 19 MB.
+  InsightFace pretrained models are licensed for non-commercial research use.
 """
 import os
 
@@ -17,7 +20,9 @@ import numpy as np
 import config
 
 STRIDES = (8, 16, 32)
-# 5-point template SFace was trained with (eyes, nose, mouth corners) at 112x112
+REC_MODEL = "w600k_mbf"  # stored with cached embeddings: a model change forces re-embedding
+EMB_DIM = 512
+# standard ArcFace 5-point template (eyes, nose, mouth corners) at 112x112
 TEMPLATE = np.array(
     [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]],
     np.float32,
@@ -55,7 +60,7 @@ class FaceEngine:
     def __init__(self):
         cv2.setNumThreads(1)  # OpenCV only does light work here
         self.det = _net("yunet", config.DET_THREADS)
-        self.rec = _net("sface", config.REC_THREADS)
+        self.rec = _net(REC_MODEL, config.REC_THREADS)
         self.score_thr, self.nms_thr = 0.8, 0.3
 
     def detect(self, img):
@@ -93,10 +98,11 @@ class FaceEngine:
         return faces[np.argsort(-(faces[:, 2] * faces[:, 3]))]
 
     def embed(self, img, face):
-        """Aligns the face on its 5 landmarks and returns an L2-normalised 128-d vector."""
+        """Aligns the face on its 5 landmarks and returns an L2-normalised EMB_DIM vector."""
         m = _similarity(face[4:14].reshape(5, 2).astype(np.float64), TEMPLATE.astype(np.float64))
         crop = cv2.warpAffine(img, m, (112, 112))
         mat = ncnn.Mat.from_pixels(crop, ncnn.Mat.PixelType.PIXEL_BGR2RGB, 112, 112)
+        mat.substract_mean_normalize([127.5] * 3, [1 / 127.5] * 3)  # ArcFace input: (x - 127.5) / 127.5
         ex = self.rec.create_extractor()
         ex.input("in0", mat)
         feat = np.array(ex.extract("out0")[1], np.float32).reshape(-1)
@@ -114,10 +120,10 @@ class FaceEngine:
 
 
 class Gallery:
-    """Known people as one (N, 128) matrix -> a single matmul per lookup."""
+    """Known face photos as one (N, EMB_DIM) matrix (a person may have several rows) -> a single matmul per lookup."""
 
     def __init__(self):
-        self.ids, self.names, self.matrix = [], [], np.zeros((0, 128), np.float32)
+        self.ids, self.names, self.matrix = [], [], np.zeros((0, EMB_DIM), np.float32)
 
     def replace(self, ids, names, matrix):
         # swap as one tuple so readers never see a half-updated gallery

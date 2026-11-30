@@ -13,8 +13,8 @@ SYNC_INTERVAL = _env("SYNC_INTERVAL", 15, float)  # seconds between polls
 
 # --- camera ---
 CAMERA_DEVICE = _env("CAMERA_DEVICE", "/dev/video0")
-CAM_WIDTH = _env("CAM_WIDTH", 320, int)
-CAM_HEIGHT = _env("CAM_HEIGHT", 240, int)
+CAM_WIDTH = _env("CAM_WIDTH", 640, int)  # 640x480: sharper face crops for recognition
+CAM_HEIGHT = _env("CAM_HEIGHT", 480, int)
 CAM_FPS = _env("CAM_FPS", 15, int)
 MIRROR = _env("MIRROR", 1, int)  # selfie view on the screen
 
@@ -25,10 +25,11 @@ STREAM_PORT = _env("STREAM_PORT", 8080, int)  # MJPEG preview over HTTP, 0 = off
 
 # --- recognition ---
 MODELS_DIR = _env("MODELS_DIR", "/models")
-MATCH_THRESHOLD = _env("MATCH_THRESHOLD", 0.40, float)  # cosine; OpenCV suggests 0.363
+MATCH_THRESHOLD = _env("MATCH_THRESHOLD", 0.50, float)  # cosine on the averaged embedding; look-alikes scored ~0.41
 CONFIRM_HITS = _env("CONFIRM_HITS", 2, int)  # consecutive matches before opening
 DENY_MISSES = _env("DENY_MISSES", 4, int)  # consecutive non-matches before denying
-MIN_FACE_PX = _env("MIN_FACE_PX", 50, int)  # ignore faces smaller than this (too far)
+MIN_FACE_PX = _env("MIN_FACE_PX", 100, int)  # face width in camera pixels; smaller = too far for a reliable match
+AVG_WINDOW = _env("AVG_WINDOW", 3, int)  # recognitions of the same face averaged before deciding
 RECOG_INTERVAL = _env("RECOG_INTERVAL", 0.25, float)  # min seconds between recognitions
 GRANT_SECONDS = _env("GRANT_SECONDS", 4.0, float)
 DENY_SECONDS = _env("DENY_SECONDS", 3.0, float)
