@@ -1,9 +1,9 @@
 # Printable case
 
 A wall or desk case for the door: the 3.5" touch LCD in front, the Pi Zero 2 W plugged behind it, a chin
-underneath for the USB OTG adapter and plugs, and a flat top for the Intelbras webcam.
+underneath for the USB OTG adapter and plugs, and the Intelbras WCI1080P webcam bolted on top.
 
-![front](img/assembly_front.png) ![back](img/assembly_back.png)
+![front](img/assembly_front.png) ![back, cover pulled off](img/assembly_back.png)
 
 Outer size: **90.6 × 106.5 × 25.8 mm**. The model is parametric: [`face_door_case.scad`](face_door_case.scad)
 (OpenSCAD 2021.01+).
@@ -21,6 +21,8 @@ Suggested settings: PETG or PLA, 0.2 mm layers, 3 walls, 20 % infill. PETG is be
 ## Hardware
 
 * 4 × M3 × 10 mm self-tapping screws (or M3 × 10 machine screws into heat-set inserts: set `screw_pilot = 4.0`).
+* 1 × 1/4"-20 × 3/8" (9.5 mm) hex bolt for the webcam (a standard tripod thread). If it is too long for the
+  camera's thread, add a washer under the camera.
 * A short micro-USB OTG adapter or pigtail for the camera, and the power cable.
 
 ## Assembly
@@ -34,10 +36,40 @@ Suggested settings: PETG or PLA, 0.2 mm layers, 3 walls, 20 % infill. PETG is be
 4. Close with the back cover: its short pins go into the Zero's 4 holes, the two long pins into the LCD's lower
    holes, and they press the stack against the bezel. 4 screws from the back.
 5. The micro-SD card stays reachable through the slot in the left wall.
-6. The webcam clips onto the top, or screws down with a 1/4" screw through the hole in the top wall (put the screw in
-   before closing the case).
+6. Fix the webcam, see below.
 
 Wall mounting: two keyholes for screws with heads up to 8 mm. Slide the case down onto them.
+
+## Webcam fixation
+
+The WCI1080P has a 1/4" tripod thread under its folding clip, and the body turns 360° on the clip (manual:
+90.0 × 23.5 × 51 mm, pan 360°, tilt 0–90°).
+
+1. Before closing the case, slide the hex bolt into the channel under the top wall from the back edge, head down,
+   shank up through the slot. The channel is narrower than the head's corners, so the bolt cannot turn.
+2. Fold the clip flat and turn it 90° under the camera, so it lies across the top (44 mm along the width, ~30 mm
+   deep, it fits the 26 mm top with a small overhang at the front).
+3. Screw the camera onto the bolt and tighten. The bolt slides along the slot, so the thread lines up wherever it
+   is on the clip. Then turn the camera body back to face forward and tilt it to the face height.
+4. Close the back cover: it also closes the channel, so the bolt cannot slide out.
+
+Keep the clip flush with the back edge (not past it) if the case goes on a wall.
+
+## Fit check with the components
+
+`face_door_case.scad` also models the parts that go in the case: the LCD (glass, board, header), the Pi Zero 2 W
+(SoC, ports, SD card), the OTG adapter, the webcam's USB-A plug, the power plug, both cables and the webcam with its
+folded clip and the bolt. The default `part = "assembly"` shows them in place (set `explode = 30` to pull the back
+off), and `part = "collisions"` intersects the case with every component: it renders empty when everything fits
+(only a 0.1 mm numerical sliver at the end of the bolt channel remains).
+
+![side](img/assembly_side.png)
+
+The sizes not in a datasheet are estimates under "Estimates for the fit check": webcam body depth (24 mm), the
+folded clip (44 × 9 × 30 mm), the OTG adapter (14 × 20 × 7.5 mm), the USB-A plug (16 × 28 × 8 mm) and the
+power plug (10.5 × 18 × 7 mm). Measure yours and run the collision check again. The two micro-USB ports are only
+12.6 mm apart: an OTG adapter wider than ~15 mm or a thick power plug will not fit side by side; a short OTG cable
+(pigtail) always does.
 
 ## Measure before printing
 

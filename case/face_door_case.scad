@@ -2,7 +2,7 @@
 //
 // Holds a Raspberry Pi Zero 2 W plugged behind a 3.5" SPI LCD (ILI9486 + ADS7846 touch,
 // Pi 3 HAT size, the "piscreen" overlay). The Intelbras USB webcam sits on the flat top
-// (its own monitor clip, or a 1/4" tripod screw through the top wall).
+// (bolted to the top with a captive 1/4"-20 bolt into its tripod thread).
 //
 //   front  : face-down print, no supports. Bezel, walls, LCD stops, screw bosses.
 //   back   : flat print, outer face down. Posts that press the Pi Zero and the LCD forward,
@@ -16,7 +16,7 @@
 // Render one part:  openscad -D 'part="front"' -o front.stl face_door_case.scad
 
 /* [Part] */
-part = "assembly"; // [assembly, front, back, testfit, print]
+part = "assembly"; // [assembly, section, front, back, testfit, print, collisions]
 
 /* [LCD board: measure yours] */
 lcd_pcb = [85.6, 56.0];          // board outline
@@ -54,7 +54,9 @@ screw_clear = 3.4;
 screw_head = 6.0;
 cable_w = 6;                     // cable slots (power at the bottom, camera at the top)
 cable_slot_h = 12;
-tripod_hole = true;              // 1/4" hole in the top wall for the webcam
+camera_mount = true;             // captive 1/4"-20 bolt in a T-slot under the top wall
+bolt_head_af = 11.1;             // 1/4" hex head across flats (7/16")
+bolt_head_h = 4.4;
 keyholes = true;                 // wall mounting from the back
 lcd_posts = true;                // back posts that also press the LCD's two lower holes
 
@@ -78,6 +80,9 @@ screws = [[wall + boss_d / 2 - 0.05, wall + boss_d / 2 - 0.05],
 power_x = zero0.x + zero_power_x;
 camera_x = pcb0.x + 76;                             // right side, beside the Zero
 keyhole_pos = [[16, wall + 20], [W - 16, wall + 20]];
+tslot_z0 = 4;                                       // front end of the camera T-slot
+tslot_w = bolt_head_af + 0.5;                       // narrower than the head's corners: it cannot turn
+tslot_h = bolt_head_h + 0.5;
 
 echo(str("outer size ", W, " x ", H, " x ", D + back_t, " mm"));
 
@@ -121,6 +126,7 @@ module front() {
                 }
             }
             linear_extrude(D) bosses2d();
+            if (camera_mount) tslot();
             // stops under the LCD board's bottom edge (the top bosses stop its top edge)
             for (x = [pcb0.x + 6, pcb0.x + lcd_pcb.x - 14])
                 translate([x, pcb0.y - 2.2, 0]) cube([8, 2.2 - clr, z_pcb_back]);
@@ -139,9 +145,18 @@ module front() {
         slot_y(camera_x, cav_top - 1, H + 1, D - cable_slot_h, D + 1, cable_w);
         // micro-SD access, left wall (open to the back edge)
         translate([-1, zero0.y + zero_sd_y - 7, z_zero_top - 4]) cube([wall + 2, 14, D]);
-        // 1/4" tripod screw for the webcam
-        if (tripod_hole)
-            translate([W / 2, cav_top - 1, D / 2]) rotate([-90, 0, 0]) cylinder(d = 6.6, h = top_wall + 2);
+        // 1/4" bolt shank through the top wall, slides along the depth
+        if (camera_mount) hull() for (z = [tslot_z0 + 4, D + 4])
+            translate([W / 2, cav_top - 1, z]) rotate([-90, 0, 0]) cylinder(d = 6.8, h = top_wall + 2);
+    }
+}
+
+// channel under the top wall that holds the camera bolt's hex head (slides in from the back)
+module tslot() {
+    rail = 1.6; floor_t = 1.2;
+    translate([W / 2 - tslot_w / 2 - rail, cav_top - tslot_h - floor_t, tslot_z0 - rail]) difference() {
+        cube([tslot_w + 2 * rail, tslot_h + floor_t + 0.01, D - tslot_z0 + rail]);
+        translate([rail, floor_t, rail]) cube([tslot_w, tslot_h + 1, D]);
     }
 }
 
@@ -187,15 +202,109 @@ module back() {
     }
 }
 
-// ---------- dummy parts for the assembly view (not printed) ----------
-module dummies() {
-    color("dimgray") translate(concat(pcb0, front_t)) cube([lcd_pcb.x, lcd_pcb.y, lcd_glass_h]);
-    color("darkgreen") translate(concat(pcb0, z_pcb_front)) cube([lcd_pcb.x, lcd_pcb.y, lcd_pcb_t]);
-    color("black") translate(concat(zero0 + [7, zero.y - 5.5], z_pcb_back)) cube([51, 5, header_gap]);
-    color("green") translate(concat(zero0, z_zero_top)) cube([zero.x, zero.y, zero_t]);
-    color("silver") for (x = [zero_usb_x, zero_power_x])
-        translate([zero0.x + x - 4, zero0.y - 1, z_zero_top - 2.6]) cube([8, 5, 2.6]);
+// ---------- your components, for the fit check (not printed) ----------
+// Sizes: LCD and Pi Zero from their drawings; webcam from the Intelbras WCI1080P manual
+// (90.0 x 23.5 x 51 mm, pan 360 deg, tilt 0-90 deg, 1/4" tripod thread under the folding clip).
+// The webcam body depth, clip and plugs are estimates: see the "Estimates" parameters.
+
+/* [Estimates for the fit check] */
+cam = [90.0, 23.5, 24];          // webcam body W x H x D (depth estimated)
+cam_foot = [44, 9, 30];          // clip folded flat: length x thickness x width, turned 90 deg
+cam_neck = [14, 6];              // pan/tilt joint diameter, height
+otg = [14, 20, 7.5];             // micro-USB OTG adapter body: width, length, thickness
+usb_a_plug = [16, 28, 8];        // webcam USB-A plug overmould
+pwr_plug = [10.5, 18, 7];        // micro-USB power plug overmould
+cable_d = 4;
+stud_z = D + back_t - cam_foot.z / 2 - 0.5;        // bolt position: foot flush with the back (wall mount)
+explode = 0;
+
+module port_plug(x, body, len_extra = 0) {          // plug going down from the Zero's port edge
+    z = z_zero_top - 1.3;
+    translate([zero0.x + x - body.x / 2, zero0.y - body.y - 0.5, z - body.z / 2]) cube(body);
+    translate([zero0.x + x - 3.5, zero0.y - 0.5, z - 1.25]) cube([7, 6, 2.5]);  // metal tip, in the port
 }
+
+module cable(points) for (i = [0 : len(points) - 2]) hull() {
+    translate(points[i]) sphere(d = cable_d, $fn = 16);
+    translate(points[i + 1]) sphere(d = cable_d, $fn = 16);
+}
+
+module lcd_and_pi() {
+    // LCD: touch glass, board with holes, female header
+    color("#222") translate(concat(pcb0 + [1, 1], front_t)) cube([lcd_pcb.x - 2, lcd_pcb.y - 2, lcd_glass_h]);
+    color("#1d5c2a") translate([0, 0, z_pcb_front]) linear_extrude(lcd_pcb_t) difference() {
+        translate(pcb0) square(lcd_pcb);
+        for (h = lcd_holes) translate(pcb0 + h) circle(d = 2.75);
+    }
+    color("#111") translate(concat(zero0 + [7, zero.y - 6], z_pcb_back)) cube([51, 5, header_gap - 2.5]);
+    color("#333") translate(concat(zero0 + [7, zero.y - 6], z_zero_top - 2.5)) cube([51, 5, 2.5]);
+    // Pi Zero 2 W (top side facing the LCD) with its SoC module, ports and SD card
+    color("#2e8b3a") translate([0, 0, z_zero_top]) linear_extrude(zero_t) difference() {
+        translate(zero0) offset(r = 3) offset(delta = -3) square(zero);
+        for (h = zero_holes) translate(zero0 + h) circle(d = 2.75);
+    }
+    color("silver") {
+        translate(concat(zero0 + [25, 7], z_zero_top - 1.4)) cube([14, 14, 1.4]);
+        translate(concat(zero0 + [8, -0.5], z_zero_top - 3.3)) cube([11.2, 7.6, 3.3]);       // mini HDMI
+        for (x = [zero_usb_x, zero_power_x])
+            translate(concat(zero0 + [x - 4, -1], z_zero_top - 2.6)) cube([8, 5.6, 2.6]);
+        translate(concat(zero0 + [1.5, zero_sd_y - 6], z_zero_top - 1.4)) cube([12, 12, 1.4]);
+    }
+    color("#3355aa") translate(concat(zero0 + [-2.4, zero_sd_y - 5.5], z_zero_top - 1.3)) cube([15, 11, 1]);
+}
+
+module plugs_and_cables() {
+    // OTG adapter + webcam USB-A plug on the USB port, power plug on PWR
+    color("#444") port_plug(zero_usb_x, otg);
+    color("#666") translate([0, -otg.y + 1, 0]) port_plug(zero_usb_x, usb_a_plug);
+    color("#555") port_plug(zero_power_x, pwr_plug);
+    zc = z_zero_top - 1.3;
+    usb_end = zero0.y - otg.y - usb_a_plug.y + 0.5;
+    color("#222") {
+        // power: straight down and out of the bottom slot
+        cable([[power_x, zero0.y - pwr_plug.y, zc], [power_x, -8, zc]]);
+        // webcam: from the top slot, down the right side behind the LCD, round to the USB plug
+        cable([[camera_x, H + 6, zc], [camera_x, cav_top - 2, zc], [W - wall - 3, pcb0.y - 2, zc],
+               [W - wall - 3, wall + 4, zc], [zero0.x + zero_usb_x + 12, wall + 4, zc],
+               [zero0.x + zero_usb_x, usb_end, zc]]);
+    }
+}
+
+module webcam() {
+    y0 = H + 0.02;                                  // standing on the top of the case
+    // 1/4" bolt in the T-slot (head under the top wall, shank into the clip's tripod thread)
+    color("gold") translate([W / 2, 0, stud_z]) rotate([-90, 0, 0]) {
+        translate([0, 0, cav_top - bolt_head_h - 0.3]) rotate([0, 0, 30]) cylinder(d = bolt_head_af / cos(30), h = bolt_head_h, $fn = 6);
+        translate([0, 0, cav_top - 0.3]) cylinder(d = 6.35, h = top_wall + 6);
+    }
+    color("#2a2a2a") {
+        // clip folded flat and turned 90 deg, so it fits the case depth
+        translate([W / 2 - cam_foot.x / 2, y0, stud_z - cam_foot.z / 2])
+            cube(cam_foot);
+        translate([W / 2, y0 + cam_foot.y, stud_z]) rotate([-90, 0, 0]) cylinder(d = cam_neck.x, h = cam_neck.y);
+        // body
+        translate([W / 2 - cam.x / 2, y0 + cam_foot.y + cam_neck.y, stud_z - cam.z / 2])
+            hull() for (x = [4, cam.x - 4], y = [4, cam.y - 4])
+                translate([x, y, 0]) cylinder(r = 4, h = cam.z);
+    }
+    // lens, LED, privacy shutter
+    color("#0a0a0a") translate([W / 2, y0 + cam_foot.y + cam_neck.y + cam.y / 2, stud_z - cam.z / 2 - 0.8])
+        cylinder(d = 13, h = 1);
+    color("lime") translate([W / 2 - 22, y0 + cam_foot.y + cam_neck.y + cam.y / 2, stud_z - cam.z / 2 - 0.5])
+        cylinder(d = 2, h = 0.6);
+    color("#555") translate([W / 2 - 6, y0 + cam_foot.y + cam_neck.y + cam.y - 0.5, stud_z - 3]) cube([12, 2, 6]);
+}
+
+check = -1;                        // collisions: -1 = all, or one component 0..4
+module checked(i) {
+    if (i == 0) lcd_and_pi();
+    if (i == 1) port_plug(zero_usb_x, otg);
+    if (i == 2) translate([0, -otg.y + 1, 0]) port_plug(zero_usb_x, usb_a_plug);
+    if (i == 3) port_plug(zero_power_x, pwr_plug);
+    if (i == 4) webcam();
+}
+
+module components() { lcd_and_pi(); plugs_and_cables(); webcam(); }
 
 module testfit() intersection() {
     front();
@@ -205,12 +314,27 @@ module testfit() intersection() {
 // back cover rotated so its outer face lies on the bed
 module back_print() translate([0, H, D + back_t]) rotate([180, 0, 0]) back();
 
+upright = false;                    // renders only: stand the model up (screen facing +y, top facing +z)
+module view() if (upright) rotate([90, 0, 0]) children(); else children();
+
+view() {
 if (part == "front") front();
 else if (part == "back") back_print();
 else if (part == "testfit") testfit();
 else if (part == "print") { front(); translate([W + 10, 0, 0]) back_print(); }
-else {  // assembly, exploded a little
-    color("white") front();
-    dummies();
-    color("lightgray") translate([0, 0, 18]) back();
+else if (part == "collisions")      // should render empty: the case against each component (not the cables)
+    intersection() {
+        union() { front(); back(); }
+        union() for (i = [0 : 4]) if (check < 0 || check == i) checked(i);
+    }
+else if (part == "section")         // assembly cut through the OTG adapter and the camera bolt
+    intersection() {
+        union() { color("#e8e8e8") front(); components(); color("#d0d0d0") back(); }
+        translate([-50, -50, -50]) cube([zero0.x + zero_usb_x + 50, 300, 200]);
+    }
+else {                              // assembly; set explode > 0 to pull the back off
+    color("#e8e8e8", 0.55) front();
+    components();
+    color("#d0d0d0", 0.55) translate([0, 0, explode]) back();
+}
 }
