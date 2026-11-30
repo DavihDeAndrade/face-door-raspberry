@@ -14,6 +14,7 @@ services:
       - "c 81:* rmw"              # video4linux: Intelbras USB camera (/dev/video0)
       - "c 29:* rmw"              # framebuffer: 3.5" SPI LCD (/dev/fb0 or fb1)
       - "c 4:1 rw"                # /dev/tty1 only: hide the text-console cursor on the LCD
+      - "c 13:* r"                # input devices: the LCD touchscreen (read only)
     group_add:
       - video
     ports:
