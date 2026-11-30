@@ -33,6 +33,19 @@ register app ◄── polls every 15 s (small JSON) ── door app (Pi)
   `http://<pi>:8080/snapshot.jpg` while the person stands in front of the door, save it, and register it in the register app
   under the same name. A person can have several photos; the best-matching one counts.
 
+## Taking a photo on the door (touchscreen)
+
+The LCD's resistive touchscreen (ADS7846) is read directly from evdev (`app/touch.py`, no extra packages).
+
+1. Tap **PHOTO** (top-right) while your face is in view.
+2. The frame freezes: tap **SAVE** or **DISCARD** (a photo left alone is discarded after 30 s).
+3. SAVE uploads it to the register app's **"Taken at the door"** list, where someone gives it a name; it then becomes a
+   registered face and the door syncs it like any other.
+
+Calibration (`TOUCH_CAL`, raw ADC values at the left, right, top and bottom edges) was measured on this 3.5" panel;
+re-measure it if a different screen is used. Photos taken by the door camera match best, so this is also the easiest way
+to add more photos of a person who is sometimes not recognised.
+
 ## One-time Pi setup (Raspberry Pi OS trixie 32-bit)
 
 ```bash
@@ -78,6 +91,8 @@ Starts on boot (`restart: unless-stopped`). The LCD is found by driver name (its
 | `MATCH_THRESHOLD` | 0.50 | Cosine similarity of the averaged embedding; higher is stricter |
 | `AVG_WINDOW` | 3 | Recognitions averaged before each decision |
 | `CONFIRM_HITS` / `DENY_MISSES` | 2 / 4 | Averaged decisions needed to grant / deny |
+| `TOUCH_CAL` | `3750,520,450,3650` | Touch calibration: raw x at left/right, raw y at top/bottom |
+| `REVIEW_SECONDS` | 30 | A photo waiting for SAVE/DISCARD is dropped after this |
 | `MIN_FACE_PX` | 100 | Minimum face width (camera pixels); farther faces are not recognised |
 
 Access events are appended to `/data/access.log` in the `door-data` volume.
