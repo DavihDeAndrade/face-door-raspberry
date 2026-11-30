@@ -91,10 +91,13 @@ class Framebuffer:
 
 
 class Preview:
-    """GET / -> MJPEG stream of exactly what the LCD shows."""
+    """GET /             -> MJPEG stream of exactly what the LCD shows.
+    GET /snapshot.jpg -> one raw camera frame (no overlay): save it and register it,
+                         a photo taken by the door camera itself matches best."""
 
     def __init__(self, port):
         self.jpeg = None
+        self.raw = None
         self.watchers = 0
         self.cond = threading.Condition()
         if not port:
@@ -106,6 +109,21 @@ class Preview:
                 pass
 
             def do_GET(self):
+                if self.path.split("?")[0] == "/snapshot.jpg":
+                    raw = outer.raw
+                    if raw is None:
+                        self.send_error(503, "no camera frame yet")
+                        return
+                    if config.MIRROR:
+                        raw = cv2.flip(raw, 1)  # undo the selfie mirror: a true photo
+                    ok, j = cv2.imencode(".jpg", raw, [cv2.IMWRITE_JPEG_QUALITY, 92])
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Content-Disposition", 'inline; filename="door-camera.jpg"')
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(j.tobytes())
+                    return
                 self.send_response(200)
                 self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=f")
                 self.end_headers()
@@ -127,7 +145,8 @@ class Preview:
         threading.Thread(target=srv.serve_forever, daemon=True, name="preview").start()
         log.info("preview stream on :%d", port)
 
-    def push(self, bgr):
+    def push(self, bgr, raw=None):
+        self.raw = raw  # just a reference: encoded only when /snapshot.jpg is requested
         if self.watchers <= 0:
             return  # zero cost when nobody is watching
         ok, j = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 70])

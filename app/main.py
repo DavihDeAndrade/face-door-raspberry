@@ -83,6 +83,13 @@ class Recognizer(threading.Thread):
         self.job, self.result = None, None
         self.cond = threading.Condition()
         self.busy = False
+        self.window = []  # embeddings of the face currently in front of the camera
+        self.last = None  # (best name, score) of the last decision, shown on the LCD
+
+    def reset(self):
+        """The face left: start a fresh average for the next person."""
+        with self.cond:
+            self.window = []
 
     def submit(self, frame, face):
         with self.cond:
@@ -103,9 +110,18 @@ class Recognizer(threading.Thread):
                 frame, face = self.job
                 self.job = None
             t = time.monotonic()
-            name, score = self.gallery.match(self.engine.embed(frame, face))
-            log.debug("recognised %s %.2f in %.0f ms", name, score, (time.monotonic() - t) * 1e3)
-            self.result = (name, score)
+            feat = self.engine.embed(frame, face)
+            with self.cond:
+                # average the last AVG_WINDOW embeddings of this face: one blurry or
+                # badly lit frame can no longer push a look-alike over the threshold
+                self.window = (self.window + [feat])[-config.AVG_WINDOW:]
+                mean = np.mean(self.window, axis=0)
+            mean /= np.linalg.norm(mean) + 1e-9
+            name, score = self.gallery.match(mean)
+            log.debug("recognised %s %.2f (avg of %d) in %.0f ms", name, score, len(self.window), (time.monotonic() - t) * 1e3)
+            self.last = (name, score)
+            # decide only once the average is full, so a decision never rests on a single frame
+            self.result = (name, score) if len(self.window) >= config.AVG_WINDOW else None
             self.busy = False
 
 
@@ -154,7 +170,7 @@ class Door:
                 self.event(False, None, score)
 
 
-def render(frame, canvas_size, door, face, sync_status, fps):
+def render(frame, canvas_size, door, face, sync_status, fps, last=None):
     W, H = canvas_size
     canvas = np.zeros((H, W, 3), np.uint8)
     fh, fw = frame.shape[:2]
@@ -186,7 +202,10 @@ def render(frame, canvas_size, door, face, sync_status, fps):
     scale = W / 480
     cv2.putText(canvas, title, (12, H - bar + int(bar * 0.45)), cv2.FONT_HERSHEY_DUPLEX, 0.9 * scale, (255, 255, 255), 2, cv2.LINE_AA)
     cv2.putText(canvas, sub, (12, H - bar + int(bar * 0.85)), cv2.FONT_HERSHEY_SIMPLEX, 0.55 * scale, (255, 255, 255), 1, cv2.LINE_AA)
-    cv2.putText(canvas, f"{sync_status} | {fps:.0f} fps", (8, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45 * scale, (220, 220, 220), 1, cv2.LINE_AA)
+    info = f"{sync_status} | {fps:.0f} fps"
+    if face is not None and last:  # best match and score: makes MATCH_THRESHOLD easy to tune
+        info += f" | {ascii_text(last[0] or 'unknown')} {last[1]:.2f}"
+    cv2.putText(canvas, info, (8, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45 * scale, (220, 220, 220), 1, cv2.LINE_AA)
     return canvas
 
 
@@ -226,6 +245,8 @@ def main():
             faces = engine.detect(frame)
         face = faces[0] if len(faces) and faces[0][2] >= config.MIN_FACE_PX else None
 
+        if face is None or door.state in ("granted", "denied"):
+            rec.reset()  # next person (or next attempt) starts a fresh average
         result = rec.take()
         if result and face is not None:
             door.update(now, True, *result, evaluated=True)
@@ -235,9 +256,9 @@ def main():
             if rec.submit(frame, face):
                 last_recog = now
 
-        out = render(frame, fb.size, door, face, syncer.status, fps)
+        out = render(frame, fb.size, door, face, syncer.status, fps, rec.last)
         fb.show(out)
-        preview.push(out)
+        preview.push(out, frame)
 
         dt = now - t_prev
         t_prev = now

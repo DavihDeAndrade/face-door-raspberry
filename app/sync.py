@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 
 import config
+from faces import EMB_DIM, REC_MODEL
 
 log = logging.getLogger("sync")
 CACHE = os.path.join(config.DATA_DIR, "gallery.npz")
@@ -41,6 +42,9 @@ class Syncer(threading.Thread):
     def _load(self):
         try:
             d = np.load(CACHE, allow_pickle=False)
+            if "model" not in d or str(d["model"]) != REC_MODEL:
+                log.info("face model changed to %s: re-embedding all photos", REC_MODEL)
+                return
             meta = json.loads(str(d["meta"]))
             for (pid, name, ok), feat in zip(meta, d["feats"]):
                 self.cache[pid] = (name, feat if ok else None)
@@ -54,9 +58,9 @@ class Syncer(threading.Thread):
     def _save(self):
         os.makedirs(config.DATA_DIR, exist_ok=True)
         meta = [(pid, n, f is not None) for pid, (n, f) in self.cache.items()]
-        feats = np.array([f if f is not None else np.zeros(128, np.float32) for _, f in self.cache.values()], np.float32).reshape(-1, 128)
+        feats = np.array([f if f is not None else np.zeros(EMB_DIM, np.float32) for _, f in self.cache.values()], np.float32).reshape(-1, EMB_DIM)
         tmp = CACHE + ".tmp.npz"
-        np.savez(tmp, meta=json.dumps(meta), feats=feats)
+        np.savez(tmp, meta=json.dumps(meta), feats=feats, model=REC_MODEL)
         os.replace(tmp, CACHE)
 
     def _publish(self):
@@ -64,7 +68,7 @@ class Syncer(threading.Thread):
         self.gallery.replace(
             [g[0] for g in good],
             [g[1] for g in good],
-            np.array([g[2] for g in good], np.float32).reshape(-1, 128),
+            np.array([g[2] for g in good], np.float32).reshape(-1, EMB_DIM),
         )
 
     def sync_once(self):
