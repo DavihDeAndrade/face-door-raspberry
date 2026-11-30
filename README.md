@@ -22,6 +22,12 @@ register app ◄── polls every 15 s (small JSON) ── door app (Pi)
 * Display writes RGB565 straight into the Linux framebuffer (no X11/browser). MJPEG preview on `:8080` only encodes while watched.
 * Pi Zero 2 W: ~17 fps on the LCD, detection ~70 ms, recognition ~290 ms, ~80 MB RAM.
 
+## Metrics
+
+Accuracy, precision, recall, FAR, FRR, latency and CPU are in [docs/METRICS.md](docs/METRICS.md). At the current
+cut-off: on LFW **FAR 0 %**, FRR 20 % (single photo vs single photo), decision in 1.1 s (grant) / 1.6 s (deny) on a
+Pi Zero 2 W.
+
 ## Matching (and look-alikes)
 
 * Each recognition embeds the face; the door decides on the **average of the last 3 embeddings** of the face in front of it
