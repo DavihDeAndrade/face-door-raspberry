@@ -128,22 +128,24 @@ class Recognizer(threading.Thread):
 
 
 class PhotoCapture:
-    """Touchscreen flow: PHOTO button -> frozen frame with DISCARD / SAVE -> upload to the
-    register app's "taken at the door" queue, where someone gives the photo a name."""
+    """Touchscreen flow for taking a registration photo on the door:
+
+    live   --PHOTO-->   framing (live view, the person finds the best angle)
+    framing --CAPTURE--> review (frozen frame)        --CANCEL--> live
+    review  --SAVE-->    sending -> live (upload to the register app's "taken at the door" list)
+    review  --DISCARD--> framing (try again)
+    The door is paused (no recognition, no grants) while framing / reviewing."""
 
     def __init__(self):
-        self.state = None  # None | "review" | "sending"
+        self.state = None  # None | "framing" | "review" | "sending"
         self.frame = self.face = None
         self.until = 0.0
         self.toast, self.toast_color, self.toast_until = "", GREY, 0.0
 
     @staticmethod
     def rects(W, H):
-        return {
-            "photo": (W - 118, 8, W - 8, 58),
-            "discard": (8, H - 78, W // 2 - 4, H - 8),
-            "save": (W // 2 + 4, H - 78, W - 8, H - 8),
-        }
+        left, right = (8, H - 78, W // 2 - 4, H - 8), (W // 2 + 4, H - 78, W - 8, H - 8)
+        return {"photo": (W - 118, 8, W - 8, 58), "left": left, "right": right}
 
     @property
     def active(self):
@@ -156,14 +158,18 @@ class PhotoCapture:
         hit = lambda r: r[0] <= x <= r[2] and r[1] <= y <= r[3]
         r = self.rects(*size)
         if self.state is None and hit(r["photo"]):
+            self.state, self.until = "framing", now + config.FRAMING_SECONDS
+        elif self.state == "framing" and hit(r["left"]):
+            self.state = None
+        elif self.state == "framing" and hit(r["right"]):
             if face is None:
                 self.notify("No face in view", AMBER, now)
             else:
                 self.state, self.frame, self.face, self.until = "review", frame.copy(), face.copy(), now + config.REVIEW_SECONDS
-        elif self.state == "review" and hit(r["discard"]):
-            self.state = None
-            self.notify("Photo discarded", GREY, now)
-        elif self.state == "review" and hit(r["save"]):
+        elif self.state == "review" and hit(r["left"]):
+            self.state, self.until = "framing", now + config.FRAMING_SECONDS  # discard: try another angle
+            self.notify("Photo discarded", GREY, now, 2)
+        elif self.state == "review" and hit(r["right"]):
             self.state = "sending"
             threading.Thread(target=self._send, args=(self.frame,), daemon=True, name="upload").start()
 
@@ -181,21 +187,26 @@ class PhotoCapture:
         self.state = None
 
     def expire(self, now):
-        if self.state == "review" and now > self.until:
+        if self.state in ("framing", "review") and now > self.until:
             self.state = None
-            self.notify("Photo discarded (timeout)", GREY, now)
+            self.notify("Photo cancelled (timeout)", GREY, now)
 
-    def render(self, size):
-        """Full screen while reviewing / sending: the frozen photo and the two buttons."""
+    def render(self, size, frame, face):
+        """Full screen while framing (live) or reviewing / sending (frozen photo)."""
         W, H = size
-        canvas = render_video(self.frame, size, self.face, WHITE)
+        r = self.rects(W, H)
+        if self.state == "framing":
+            canvas = render_video(frame, size, face, GREEN if face is not None else AMBER)
+            title = "Find your best angle, then CAPTURE" if face is not None else "Look at the camera"
+            buttons = [(r["left"], "CANCEL", GREY), (r["right"], "CAPTURE", (200, 120, 0))]
+        else:
+            canvas = render_video(self.frame, size, self.face, WHITE)
+            title = "Sending..." if self.state == "sending" else "Save this photo?"
+            buttons = [(r["left"], "DISCARD", RED), (r["right"], "SAVE", GREEN)] if self.state == "review" else []
         cv2.rectangle(canvas, (0, 0), (W, 34), (40, 40, 40), -1)
-        title = "Sending..." if self.state == "sending" else "Save this photo?"
-        cv2.putText(canvas, title, (10, 25), cv2.FONT_HERSHEY_DUPLEX, 0.7 * W / 480, WHITE, 1, cv2.LINE_AA)
-        if self.state == "review":
-            r = self.rects(W, H)
-            draw_button(canvas, r["discard"], "DISCARD", RED)
-            draw_button(canvas, r["save"], "SAVE", GREEN)
+        cv2.putText(canvas, title, (10, 25), cv2.FONT_HERSHEY_DUPLEX, 0.65 * W / 480, WHITE, 1, cv2.LINE_AA)
+        for rect, label, color in buttons:
+            draw_button(canvas, rect, label, color)
         return canvas
 
     def overlay(self, canvas, now, show_button):
@@ -352,9 +363,9 @@ def main():
         if tap:
             capture.tap(*tap, frame, face, now, fb.size)
         capture.expire(now)
-        if capture.active:  # reviewing / sending a photo: the door is paused
+        if capture.active:  # taking a photo: the door is paused
             rec.reset()
-            out = capture.render(fb.size)
+            out = capture.render(fb.size, frame, face)
             capture.overlay(out, now, show_button=False)
             fb.show(out)
             preview.push(out, frame)
@@ -372,7 +383,7 @@ def main():
                 last_recog = now
 
         out = render(frame, fb.size, door, face, syncer.status, fps, rec.last)
-        capture.overlay(out, now, show_button=door.state in ("idle", "scanning"))
+        capture.overlay(out, now, show_button=True)  # always reachable, also after ACCESS DENIED
         fb.show(out)
         preview.push(out, frame)
 

@@ -37,9 +37,12 @@ register app ◄── polls every 15 s (small JSON) ── door app (Pi)
 
 The LCD's resistive touchscreen (ADS7846) is read directly from evdev (`app/touch.py`, no extra packages).
 
-1. Tap **PHOTO** (top-right) while your face is in view.
-2. The frame freezes: tap **SAVE** or **DISCARD** (a photo left alone is discarded after 30 s).
-3. SAVE uploads it to the register app's **"Taken at the door"** list, where someone gives it a name; it then becomes a
+1. Tap **PHOTO** (top-right). It is always on screen, also right after ACCESS DENIED.
+2. **Photo mode**: the live view stays on (the door is paused) so the person can find the best angle; the face box turns
+   green when a face is in view. Tap **CAPTURE**, or **CANCEL** to go back (photo mode closes by itself after 60 s).
+3. The captured frame freezes: **SAVE**, or **DISCARD** to go back to photo mode and try another angle
+   (unanswered after 30 s: dropped).
+4. SAVE uploads it to the register app's **"Taken at the door"** list, where someone gives it a name; it then becomes a
    registered face and the door syncs it like any other.
 
 Calibration (`TOUCH_CAL`, raw ADC values at the left, right, top and bottom edges) was measured on this 3.5" panel;
@@ -92,7 +95,7 @@ Starts on boot (`restart: unless-stopped`). The LCD is found by driver name (its
 | `AVG_WINDOW` | 3 | Recognitions averaged before each decision |
 | `CONFIRM_HITS` / `DENY_MISSES` | 2 / 4 | Averaged decisions needed to grant / deny |
 | `TOUCH_CAL` | `3750,520,450,3650` | Touch calibration: raw x at left/right, raw y at top/bottom |
-| `REVIEW_SECONDS` | 30 | A photo waiting for SAVE/DISCARD is dropped after this |
+| `FRAMING_SECONDS` / `REVIEW_SECONDS` | 60 / 30 | Photo mode / a captured photo without an answer is closed after this |
 | `MIN_FACE_PX` | 100 | Minimum face width (camera pixels); farther faces are not recognised |
 
 Access events are appended to `/data/access.log` in the `door-data` volume.

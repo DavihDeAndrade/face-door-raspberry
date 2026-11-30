@@ -25,6 +25,7 @@ ROTATE = _env("ROTATE", 0, int)  # 0/90/180/270
 # "raw x at left, raw x at right, raw y at top, raw y at bottom" (measured on the 3.5" ILI9486 + ADS7846)
 TOUCH_NAME = _env("TOUCH_NAME", "ADS7846")
 TOUCH_CAL = _env("TOUCH_CAL", "3750,520,450,3650")
+FRAMING_SECONDS = _env("FRAMING_SECONDS", 60, float)  # photo mode without CAPTURE returns to the door after this
 REVIEW_SECONDS = _env("REVIEW_SECONDS", 30, float)  # a photo waiting for SAVE/DISCARD is dropped after this
 STREAM_PORT = _env("STREAM_PORT", 8080, int)  # MJPEG preview over HTTP, 0 = off
 
