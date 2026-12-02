@@ -28,6 +28,9 @@ Accuracy, precision, recall, FAR, FRR, latency and CPU are in [docs/METRICS.md](
 cut-off: on LFW **FAR 0 %**, FRR 20 % (single photo vs single photo), decision in 1.1 s (grant) / 1.6 s (deny) on a
 Pi Zero 2 W.
 
+Compared with the classic OpenCV baseline (Haar cascade + LBPH) on the same data: EER **0.5 % vs 33 %**, and at
+FAR 0.1 % recall **99 % vs 10 %**. Details in [docs/BASELINE.md](docs/BASELINE.md).
+
 ## Matching (and look-alikes)
 
 * Each recognition embeds the face; the door decides on the **average of the last 3 embeddings** of the face in front of it
