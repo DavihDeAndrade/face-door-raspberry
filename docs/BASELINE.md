@@ -79,15 +79,6 @@ baseline, with a lower FAR (0 %).
   photo. The current pipeline warps every face to the same 5-point template first.
 * **Detection.** Haar misses rotated or partly turned faces and gives looser boxes, and the recogniser inherits that.
 
-What the baseline does better is cost: no neural network, a smaller install, and very little CPU per recognition.
-
-## 5. Latency and CPU on the Pi Zero 2 W
-
-Not measured yet: the Pi was offline when this report was written. The device benchmark is ready in
-[`tools/bench_baseline_pi.py`](../tools/bench_baseline_pi.py) (same photos and frames as `bench_pi.py`). For reference,
-the current pipeline on the Pi takes 24.7 ms for detection and 233.7 ms for alignment and embedding, with
-456 ms of CPU per recognition (METRICS.md §2–3).
-
 ## Reproduce
 
 ```
